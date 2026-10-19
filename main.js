@@ -2,9 +2,10 @@ const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, dialog } =
 const path = require('path');
 const fs = require('fs');
 
-let win;
+const overlays = new Map(); // display id -> overlay window covering that display
 let tray; // Keep a reference so the tray icon isn't garbage collected
 let spawning = true;
+let visible = true;
 
 // Theme ids must match the THEMES table in index.html
 const THEMES = [
@@ -38,9 +39,14 @@ const AMOUNTS = [
   { value: 'lots', label: 'Lots' }
 ];
 
+const SCREENS = [
+  { value: 'main', label: 'Main Screen Only' },
+  { value: 'all', label: 'All Screens' }
+];
+
 // Saved settings live in the app's user data folder so they survive restarts
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { theme: 'ocean', aboveWindows: false, volume: 1, amount: 'normal' };
+let settings = { theme: 'ocean', aboveWindows: false, volume: 1, amount: 'normal', screens: 'main' };
 
 function loadSettings() {
   try {
@@ -58,15 +64,35 @@ function saveSettings() {
   }
 }
 
-function createGameWidget() {
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height } = primaryDisplay.bounds;
+// Create, refit or close overlays so there is exactly one per chosen display.
+// Runs at startup, when the Screens setting changes and when displays change.
+function syncOverlays() {
+  const wanted = settings.screens === 'all' ? screen.getAllDisplays() : [screen.getPrimaryDisplay()];
+  const wantedIds = new Set(wanted.map((d) => d.id));
 
-  win = new BrowserWindow({
-    width: width,
-    height: height,
-    x: 0,
-    y: 0,
+  // Create before closing, so there is never a moment with no windows (which quits on Windows/Linux)
+  for (const display of wanted) {
+    const win = overlays.get(display.id);
+    if (win) {
+      fitToDisplay(win, display);
+    } else {
+      overlays.set(display.id, createOverlay(display));
+    }
+  }
+  for (const [id, win] of overlays) {
+    if (!wantedIds.has(id)) {
+      overlays.delete(id);
+      win.destroy();
+    }
+  }
+}
+
+function createOverlay(display) {
+  const { x, y, width, height } = display.bounds;
+
+  const win = new BrowserWindow({
+    x, y, width, height,
+    show: visible,
     frame: false,
     transparent: true,
     resizable: false,
@@ -87,37 +113,35 @@ function createGameWidget() {
   });
 
   win.loadFile('index.html');
+  // Apply settings on first load and again after a reload resets the page
+  win.webContents.on('did-finish-load', () => sendSettings(win));
 
-  // Keep the overlay covering the whole screen: snap back if anything moves it,
-  // and refit when the display's resolution or arrangement changes
-  win.on('move', fitToScreen);
-  screen.on('display-metrics-changed', fitToScreen);
-  screen.on('display-added', fitToScreen);
-  screen.on('display-removed', fitToScreen);
+  // Snap back if anything moves the overlay off its display
+  win.on('move', () => {
+    const current = screen.getAllDisplays().find((d) => d.id === display.id);
+    if (current) fitToDisplay(win, current);
+  });
 
   if (process.platform === 'darwin') {
     // Follow the user across Spaces
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   }
-  applyWindowLayer();
+  applyWindowLayer(win);
 
   // Pass-through initial state: ignore clicks unless over the sprite
   win.setIgnoreMouseEvents(true, { forward: true });
-
-  // Rebuild the menu when visibility changes so the checkbox stays in sync
-  win.on('show', updateTrayMenu);
-  win.on('hide', updateTrayMenu);
+  return win;
 }
 
-function fitToScreen() {
-  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+function fitToDisplay(win, display) {
+  const { x, y, width, height } = display.bounds;
   const bounds = win.getBounds();
   if (bounds.x !== x || bounds.y !== y || bounds.width !== width || bounds.height !== height) {
     win.setBounds({ x, y, width, height });
   }
 }
 
-function applyWindowLayer() {
+function applyWindowLayer(win) {
   if (settings.aboveWindows) {
     win.setAlwaysOnTop(true, 'floating');
   } else if (process.platform === 'darwin') {
@@ -130,13 +154,34 @@ function applyWindowLayer() {
   }
 }
 
+// Send something to the page in every overlay
+function broadcast(channel, ...args) {
+  for (const win of overlays.values()) win.webContents.send(channel, ...args);
+}
+
 // Send the current settings to the page; it applies only what changed
-function sendSettings() {
-  win.webContents.send('settings', { ...settings, spawning });
+function sendSettings(win) {
+  const payload = { ...settings, spawning };
+  if (win) {
+    win.webContents.send('settings', payload);
+  } else {
+    broadcast('settings', payload);
+  }
+}
+
+function setVisible(value) {
+  visible = value;
+  for (const win of overlays.values()) {
+    if (visible) {
+      win.showInactive();
+    } else {
+      win.hide();
+    }
+  }
 }
 
 // A submenu of checkmarked choices for one setting, with separators passed through
-function choiceSubmenu(key, choices) {
+function choiceSubmenu(key, choices, onChange) {
   return choices.map((choice) => choice.type ? choice : {
     label: choice.label,
     type: 'checkbox',
@@ -145,6 +190,7 @@ function choiceSubmenu(key, choices) {
       settings[key] = choice.value;
       saveSettings();
       sendSettings();
+      if (onChange) onChange();
       // Rebuild so only the chosen item shows a checkmark
       updateTrayMenu();
     }
@@ -166,8 +212,8 @@ function updateTrayMenu() {
     {
       label: 'Show Bubbles',
       type: 'checkbox',
-      checked: win.isVisible(),
-      click: (item) => (item.checked ? win.showInactive() : win.hide())
+      checked: visible,
+      click: (item) => setVisible(item.checked)
     },
     {
       label: 'Spawn New Bubbles',
@@ -184,6 +230,7 @@ function updateTrayMenu() {
     },
     { label: 'Amount', submenu: choiceSubmenu('amount', AMOUNTS) },
     { label: 'Sound', submenu: choiceSubmenu('volume', SOUND_LEVELS) },
+    { label: 'Screens', submenu: choiceSubmenu('screens', SCREENS, syncOverlays) },
     {
       label: 'Float Above Windows',
       type: 'checkbox',
@@ -191,10 +238,10 @@ function updateTrayMenu() {
       click: (item) => {
         settings.aboveWindows = item.checked;
         saveSettings();
-        applyWindowLayer();
+        for (const win of overlays.values()) applyWindowLayer(win);
       }
     },
-    { label: 'Clear Bubbles', click: () => win.webContents.send('clear-bubbles') },
+    { label: 'Clear Bubbles', click: () => broadcast('clear-bubbles') },
     { type: 'separator' },
     {
       label: 'Launch at Login',
@@ -202,7 +249,7 @@ function updateTrayMenu() {
       checked: app.getLoginItemSettings().openAtLogin,
       click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked })
     },
-    { label: 'Reload', click: () => win.reload() },
+    { label: 'Reload', click: () => overlays.forEach((win) => win.reload()) },
     { type: 'separator' },
     { label: 'Quit Desktop Bubbles', click: () => app.quit() }
   ]);
@@ -213,16 +260,19 @@ function updateTrayMenu() {
 // While clicks pass through, macOS only forwards mouse moves to the page while this app
 // is active, so after a missed click (which activates another app) the page would stop
 // seeing the cursor and never catch clicks again. Poll the cursor here instead: it works
-// regardless of which app is focused.
+// regardless of which app is focused. Each overlay gets the position relative to itself;
+// on the overlays the cursor isn't over, it lands off-canvas and matches nothing.
 function trackCursor() {
   let last = null;
   setInterval(() => {
-    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    if (!visible) return;
     const point = screen.getCursorScreenPoint();
     if (last && last.x === point.x && last.y === point.y) return;
     last = point;
-    const bounds = win.getBounds();
-    win.webContents.send('cursor', point.x - bounds.x, point.y - bounds.y);
+    for (const win of overlays.values()) {
+      const bounds = win.getBounds();
+      win.webContents.send('cursor', point.x - bounds.x, point.y - bounds.y);
+    }
   }, 16);
 }
 
@@ -239,12 +289,14 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin') app.dock.hide();
 
   loadSettings();
-  createGameWidget();
+  syncOverlays();
   createTray();
   trackCursor();
 
-  // Apply settings on first load and again after a reload resets the renderer
-  win.webContents.on('did-finish-load', sendSettings);
+  // Follow resolution changes and screens being plugged in or unplugged
+  screen.on('display-metrics-changed', syncOverlays);
+  screen.on('display-added', syncOverlays);
+  screen.on('display-removed', syncOverlays);
 }).catch((err) => {
   // A packaged app has no console, so surface startup failures instead of failing silently
   dialog.showErrorBox('Desktop Bubbles failed to start', err.stack || String(err));
