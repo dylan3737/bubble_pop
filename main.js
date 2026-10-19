@@ -18,7 +18,11 @@ const THEMES = [
   { id: 'popcorn', label: 'Popcorn' },
   { id: 'balloons', label: 'Balloons' },
   { id: 'fireworks', label: 'Fireworks' },
-  { id: 'raindrops', label: 'Raindrops' }
+  { id: 'raindrops', label: 'Raindrops' },
+  { id: 'snow', label: 'Snow' },
+  { id: 'leaves', label: 'Leaves' },
+  { type: 'separator' },
+  { id: 'seasonal', label: 'Seasonal (changes with the month)' }
 ];
 
 const SOUND_LEVELS = [
