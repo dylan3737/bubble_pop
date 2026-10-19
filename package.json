@@ -4,10 +4,34 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dev": "electronmon ."
+    "dev": "electronmon .",
+    "dist": "electron-builder --mac"
   },
   "devDependencies": {
     "electron": "^30.5.1",
+    "electron-builder": "^26.15.3",
     "electronmon": "^2.0.4"
-  }
+  },
+  "productName": "Desktop Bubbles",
+  "description": "Poppable bubbles floating on your desktop",
+  "build": {
+    "appId": "com.dylan3737.desktopbubbles",
+    "files": [
+      "main.js",
+      "index.html",
+      "assets/**"
+    ],
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.entertainment",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    }
+  },
+  "author": "dylan3737"
 }
