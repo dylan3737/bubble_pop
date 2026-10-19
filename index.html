@@ -61,6 +61,19 @@
     const bubbles = [];
     const particles = [];
 
+    // Color themes, picked from the tray menu (ids must match THEMES in main.js)
+    const rand = (min, max) => Math.random() * (max - min) + min;
+    const THEMES = {
+      ocean: () => `hsla(${rand(180, 240)}, 80%, 75%, 0.6)`,
+      rainbow: () => `hsla(${rand(0, 360)}, 85%, 70%, 0.6)`,
+      sunset: () => `hsla(${rand(-20, 45)}, 90%, 68%, 0.6)`,
+      forest: () => `hsla(${rand(85, 160)}, 60%, 62%, 0.6)`,
+      candy: () => `hsla(${rand(280, 345)}, 85%, 78%, 0.6)`,
+      soap: () => `hsla(${rand(180, 300)}, 30%, 92%, 0.45)`
+    };
+    let theme = 'ocean';
+    const randomColor = () => (THEMES[theme] || THEMES.ocean)();
+
     class Bubble {
       constructor() {
         this.radius = Math.random() * 20 + 15; // 15px - 35px
@@ -70,7 +83,7 @@
         this.wobbleAngle = Math.random() * Math.PI * 2;
         this.wobbleSpeed = Math.random() * 0.03 + 0.01;
         this.wobbleAmp = Math.random() * 1.5 + 0.5;
-        this.color = `hsla(${Math.random() * 60 + 180}, 80%, 75%, 0.6)`; // Pastel blue/cyan tones
+        this.color = randomColor();
       }
 
       update() {
@@ -148,6 +161,11 @@
     // Tray menu controls
     ipcRenderer.on('set-spawning', (event, value) => {
       spawning = value;
+    });
+    ipcRenderer.on('set-theme', (event, value) => {
+      theme = value;
+      // Recolor bubbles already on screen so the change shows right away
+      for (const b of bubbles) b.color = randomColor();
     });
     ipcRenderer.on('clear-bubbles', () => {
       bubbles.length = 0;

@@ -1,9 +1,40 @@
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, dialog } = require('electron');
 const path = require('path');
+const fs = require('fs');
 
 let win;
 let tray; // Keep a reference so the tray icon isn't garbage collected
 let spawning = true;
+
+// Theme ids must match the THEMES table in index.html
+const THEMES = [
+  { id: 'ocean', label: 'Ocean' },
+  { id: 'rainbow', label: 'Rainbow' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'forest', label: 'Forest' },
+  { id: 'candy', label: 'Candy' },
+  { id: 'soap', label: 'Soap' }
+];
+
+// Saved settings live in the app's user data folder so they survive restarts
+const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
+let settings = { theme: 'ocean' };
+
+function loadSettings() {
+  try {
+    settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) };
+  } catch {
+    // No saved settings yet
+  }
+}
+
+function saveSettings() {
+  try {
+    fs.writeFileSync(settingsPath(), JSON.stringify(settings));
+  } catch (err) {
+    console.error('Could not save settings:', err);
+  }
+}
 
 function createGameWidget() {
   const primaryDisplay = screen.getPrimaryDisplay();
@@ -67,6 +98,19 @@ function updateTrayMenu() {
         win.webContents.send('set-spawning', spawning);
       }
     },
+    {
+      label: 'Theme',
+      submenu: THEMES.map((theme) => ({
+        label: theme.label,
+        type: 'radio',
+        checked: settings.theme === theme.id,
+        click: () => {
+          settings.theme = theme.id;
+          saveSettings();
+          win.webContents.send('set-theme', theme.id);
+        }
+      }))
+    },
     { label: 'Clear Bubbles', click: () => win.webContents.send('clear-bubbles') },
     { type: 'separator' },
     {
@@ -95,12 +139,14 @@ app.whenReady().then(() => {
   // Run as a menu bar app on macOS (no Dock icon)
   if (process.platform === 'darwin') app.dock.hide();
 
+  loadSettings();
   createGameWidget();
   createTray();
 
-  // Re-apply the spawn setting after a reload resets the renderer
+  // Apply settings on first load and again after a reload resets the renderer
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('set-spawning', spawning);
+    win.webContents.send('set-theme', settings.theme);
   });
 }).catch((err) => {
   // A packaged app has no console, so surface startup failures instead of failing silently
