@@ -58,6 +58,9 @@ function createGameWidget() {
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
+    // macOS: when another app is active, deliver the first click to the page so it pops
+    // the bubble, instead of spending it on bringing this window forward
+    acceptFirstMouse: true,
     skipTaskbar: true,
     hasShadow: false,
     webPreferences: {
