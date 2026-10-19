@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, dialog } = require('electron');
 const path = require('path');
 
 let win;
@@ -27,12 +27,9 @@ function createGameWidget() {
 
   win.loadFile('index.html');
 
-  // OS Specific Setup
+  // Follow the user across Spaces on macOS
   if (process.platform === 'darwin') {
-    win.setType('desktop');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  } else if (process.platform === 'win32') {
-    win.setAlwaysOnBottom(true);
   }
 
   // Pass-through initial state: ignore clicks unless over the sprite
@@ -105,6 +102,10 @@ app.whenReady().then(() => {
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('set-spawning', spawning);
   });
+}).catch((err) => {
+  // A packaged app has no console, so surface startup failures instead of failing silently
+  dialog.showErrorBox('Desktop Bubbles failed to start', err.stack || String(err));
+  app.quit();
 });
 
 app.on('window-all-closed', () => {
