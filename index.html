@@ -36,12 +36,17 @@
 
     // Sound Synthesizer for Popping Effects (No external files needed)
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // Every sound goes through this, so the tray's Sound setting controls them all
+    const masterGain = audioCtx.createGain();
+    masterGain.connect(audioCtx.destination);
+
     function wakeAudio() {
       if (audioCtx.state === 'suspended') audioCtx.resume();
     }
 
     // A pitch sweep: a quick drop from high to low reads as a "pop"
     function playTone(type, startFreq, endFreq, duration, volume) {
+      if (masterGain.gain.value === 0) return;
       wakeAudio();
       const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
@@ -55,7 +60,7 @@
       gain.gain.exponentialRampToValueAtTime(0.01, now + duration);
 
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
+      gain.connect(masterGain);
 
       osc.start();
       osc.stop(now + duration);
@@ -63,6 +68,7 @@
 
     // A short burst of filtered noise, for snaps, crunches and bangs
     function playNoise(duration, volume, filterFreq) {
+      if (masterGain.gain.value === 0) return;
       wakeAudio();
       const now = audioCtx.currentTime;
       const buffer = audioCtx.createBuffer(1, Math.ceil(audioCtx.sampleRate * duration), audioCtx.sampleRate);
@@ -81,7 +87,7 @@
 
       source.connect(filter);
       filter.connect(gain);
-      gain.connect(audioCtx.destination);
+      gain.connect(masterGain);
       source.start();
     }
 
@@ -499,18 +505,23 @@
     let spawnCounter = 0;
     const spawnRate = 45; // Default frames between spawns; themes can override with spawnEvery
     let spawning = true;
+    // Spawn-rate multipliers for the tray's Amount setting (ids must match AMOUNTS in main.js)
+    const AMOUNTS = { few: 0.5, normal: 1, lots: 2 };
+    let amount = 'normal';
 
-    // Tray menu controls
-    ipcRenderer.on('set-spawning', (event, value) => {
-      spawning = value;
-    });
-    ipcRenderer.on('set-theme', (event, value) => {
-      theme = value;
-      // Recolor items of the same kind so the change shows right away;
-      // items of another kind keep their look and finish their trip off screen
-      const t = currentTheme();
-      for (const b of bubbles) {
-        if (b.kind === t.kind) b.color = t.color();
+    // Tray menu controls: main sends all settings together, so apply only what changed
+    ipcRenderer.on('settings', (event, s) => {
+      spawning = s.spawning;
+      amount = s.amount;
+      masterGain.gain.value = s.volume;
+      if (s.theme !== theme) {
+        theme = s.theme;
+        // Recolor items of the same kind so the change shows right away;
+        // items of another kind keep their look and finish their trip off screen
+        const t = currentTheme();
+        for (const b of bubbles) {
+          if (b.kind === t.kind) b.color = t.color();
+        }
       }
     });
     ipcRenderer.on('clear-bubbles', () => {
@@ -572,7 +583,8 @@
 
       // Spawn Bubbles
       if (spawning) spawnCounter++;
-      if (spawnCounter >= (currentTheme().spawnEvery || spawnRate)) {
+      const spawnInterval = (currentTheme().spawnEvery || spawnRate) / (AMOUNTS[amount] || 1);
+      if (spawnCounter >= Math.max(1, spawnInterval)) {
         bubbles.push(new Bubble());
         spawnCounter = 0;
       }

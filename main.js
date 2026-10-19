@@ -21,9 +21,22 @@ const THEMES = [
   { id: 'raindrops', label: 'Raindrops' }
 ];
 
+const SOUND_LEVELS = [
+  { value: 0, label: 'Off' },
+  { value: 0.35, label: 'Quiet' },
+  { value: 1, label: 'Normal' }
+];
+
+// Amount ids must match AMOUNTS in index.html
+const AMOUNTS = [
+  { value: 'few', label: 'Few' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'lots', label: 'Lots' }
+];
+
 // Saved settings live in the app's user data folder so they survive restarts
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { theme: 'ocean', aboveWindows: false };
+let settings = { theme: 'ocean', aboveWindows: false, volume: 1, amount: 'normal' };
 
 function loadSettings() {
   try {
@@ -113,6 +126,27 @@ function applyWindowLayer() {
   }
 }
 
+// Send the current settings to the page; it applies only what changed
+function sendSettings() {
+  win.webContents.send('settings', { ...settings, spawning });
+}
+
+// A submenu of checkmarked choices for one setting, with separators passed through
+function choiceSubmenu(key, choices) {
+  return choices.map((choice) => choice.type ? choice : {
+    label: choice.label,
+    type: 'checkbox',
+    checked: settings[key] === choice.value,
+    click: () => {
+      settings[key] = choice.value;
+      saveSettings();
+      sendSettings();
+      // Rebuild so only the chosen item shows a checkmark
+      updateTrayMenu();
+    }
+  });
+}
+
 function createTray() {
   // "Template" in the filename lets macOS recolor the icon for light/dark menu bars
   const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'trayTemplate.png'));
@@ -137,24 +171,15 @@ function updateTrayMenu() {
       checked: spawning,
       click: (item) => {
         spawning = item.checked;
-        win.webContents.send('set-spawning', spawning);
+        sendSettings();
       }
     },
     {
       label: 'Theme',
-      submenu: THEMES.map((theme) => theme.type ? theme : {
-        label: theme.label,
-        type: 'checkbox',
-        checked: settings.theme === theme.id,
-        click: () => {
-          settings.theme = theme.id;
-          saveSettings();
-          win.webContents.send('set-theme', theme.id);
-          // Rebuild so only the chosen theme shows a checkmark
-          updateTrayMenu();
-        }
-      })
+      submenu: choiceSubmenu('theme', THEMES.map((t) => t.type ? t : { value: t.id, label: t.label }))
     },
+    { label: 'Amount', submenu: choiceSubmenu('amount', AMOUNTS) },
+    { label: 'Sound', submenu: choiceSubmenu('volume', SOUND_LEVELS) },
     {
       label: 'Float Above Windows',
       type: 'checkbox',
@@ -215,10 +240,7 @@ app.whenReady().then(() => {
   trackCursor();
 
   // Apply settings on first load and again after a reload resets the renderer
-  win.webContents.on('did-finish-load', () => {
-    win.webContents.send('set-spawning', spawning);
-    win.webContents.send('set-theme', settings.theme);
-  });
+  win.webContents.on('did-finish-load', sendSettings);
 }).catch((err) => {
   // A packaged app has no console, so surface startup failures instead of failing silently
   dialog.showErrorBox('Desktop Bubbles failed to start', err.stack || String(err));
