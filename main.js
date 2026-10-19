@@ -181,6 +181,22 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
 }
 
+// While clicks pass through, macOS only forwards mouse moves to the page while this app
+// is active, so after a missed click (which activates another app) the page would stop
+// seeing the cursor and never catch clicks again. Poll the cursor here instead: it works
+// regardless of which app is focused.
+function trackCursor() {
+  let last = null;
+  setInterval(() => {
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    const point = screen.getCursorScreenPoint();
+    if (last && last.x === point.x && last.y === point.y) return;
+    last = point;
+    const bounds = win.getBounds();
+    win.webContents.send('cursor', point.x - bounds.x, point.y - bounds.y);
+  }, 16);
+}
+
 // Handle dynamic click interaction from renderer
 ipcMain.on('set-ignore-mouse-events', (event, ignore, options) => {
   const window = BrowserWindow.fromWebContents(event.sender);
@@ -196,6 +212,7 @@ app.whenReady().then(() => {
   loadSettings();
   createGameWidget();
   createTray();
+  trackCursor();
 
   // Apply settings on first load and again after a reload resets the renderer
   win.webContents.on('did-finish-load', () => {

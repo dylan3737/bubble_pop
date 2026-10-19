@@ -552,6 +552,12 @@
       updateHover();
     });
 
+    // Cursor position polled by the main process, which keeps working when another app is focused
+    ipcRenderer.on('cursor', (event, x, y) => {
+      mouse = { x, y };
+      updateHover();
+    });
+
     // Pop on press rather than release, and only if something is actually under the cursor
     window.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
