@@ -53,6 +53,11 @@ function createGameWidget() {
     frame: false,
     transparent: true,
     resizable: false,
+    // Pin the overlay in place: a missed click must not drag or zoom it
+    movable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
     skipTaskbar: true,
     hasShadow: false,
     webPreferences: {
@@ -62,6 +67,13 @@ function createGameWidget() {
   });
 
   win.loadFile('index.html');
+
+  // Keep the overlay covering the whole screen: snap back if anything moves it,
+  // and refit when the display's resolution or arrangement changes
+  win.on('move', fitToScreen);
+  screen.on('display-metrics-changed', fitToScreen);
+  screen.on('display-added', fitToScreen);
+  screen.on('display-removed', fitToScreen);
 
   if (process.platform === 'darwin') {
     // Follow the user across Spaces
@@ -75,6 +87,14 @@ function createGameWidget() {
   // Rebuild the menu when visibility changes so the checkbox stays in sync
   win.on('show', updateTrayMenu);
   win.on('hide', updateTrayMenu);
+}
+
+function fitToScreen() {
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+  const bounds = win.getBounds();
+  if (bounds.x !== x || bounds.y !== y || bounds.width !== width || bounds.height !== height) {
+    win.setBounds({ x, y, width, height });
+  }
 }
 
 function applyWindowLayer() {

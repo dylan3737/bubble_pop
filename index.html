@@ -125,17 +125,18 @@
       popcorn: { kind: 'popcorn', color: () => `hsl(${rand(36, 44)}, 85%, 55%)` },
       balloons: { kind: 'balloon', color: () => `hsl(${rand(0, 360)}, 75%, 55%)` },
       fireworks: { kind: 'firework', color: () => `hsl(${rand(0, 360)}, 100%, 62%)` },
-      raindrops: { kind: 'raindrop', color: () => `hsla(${rand(195, 215)}, 85%, 72%, 0.75)` }
+      raindrops: { kind: 'raindrop', color: () => 'rgb(205, 225, 245)', spawnEvery: 2 }
     };
     let theme = 'ocean';
     const currentTheme = () => THEMES[theme] || THEMES.ocean;
+    const RAIN_SLANT = 0.15; // Sideways drift per unit of fall, like a light wind
 
     class Bubble {
       constructor() {
         const t = currentTheme();
         this.kind = t.kind;
         this.color = t.color();
-        this.radius = { popcorn: rand(11, 15), firework: rand(14, 18), raindrop: rand(10, 15) }[this.kind] || rand(15, 35);
+        this.radius = { popcorn: rand(11, 15), firework: rand(14, 18) }[this.kind] || rand(15, 35);
         this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
 
         // Balloons and fireworks rise from below the screen; everything else falls from above
@@ -143,14 +144,27 @@
         this.y = this.rising ? canvas.height + this.radius : -this.radius;
         this.speedY = this.rising ? -rand(0.8, 1.8) : rand(0.8, 2.3);
         if (this.kind === 'firework') this.speedY = -rand(1.5, 2.5);
-        if (this.kind === 'raindrop') this.speedY = rand(2.5, 4);
+        this.speedX = 0;
+        if (this.kind === 'raindrop') {
+          // Nearer drops (higher depth) are longer, brighter and faster, which gives the rain depth
+          this.depth = rand(0.35, 1);
+          this.speedY = 5 + 5 * this.depth;
+          this.speedX = this.speedY * RAIN_SLANT;
+          this.length = 20 + 36 * this.depth;
+          // Generous hit area along the whole streak: thin, fast drops are hard to click
+          this.radius = this.length / 2 + 8;
+          // Start further left so the slant still covers the left edge of the screen
+          this.x = rand(-canvas.height * RAIN_SLANT, canvas.width);
+          this.y = -this.length;
+        }
         this.fallSpeed = this.speedY;
 
         this.wobbleAngle = Math.random() * Math.PI * 2;
         this.wobbleSpeed = Math.random() * 0.03 + 0.01;
         this.wobbleAmp = Math.random() * 1.5 + 0.5;
-        // Rockets and raindrops fall or climb nearly straight
-        if (this.kind === 'firework' || this.kind === 'raindrop') this.wobbleAmp *= 0.2;
+        // Rockets climb nearly straight; rain falls in straight lines
+        if (this.kind === 'firework') this.wobbleAmp *= 0.2;
+        if (this.kind === 'raindrop') this.wobbleAmp = 0;
         this.angle = Math.random() * Math.PI * 2;
         this.spin = rand(-0.03, 0.03);
         this.popped = false; // Popcorn: kernel until the first click
@@ -162,12 +176,15 @@
           this.speedY = Math.min(this.speedY + 0.15, this.fallSpeed);
         }
         this.y += this.speedY;
+        this.x += this.speedX;
         this.wobbleAngle += this.wobbleSpeed;
         this.x += Math.sin(this.wobbleAngle) * this.wobbleAmp;
         this.angle += this.spin;
       }
 
       isOffScreen() {
+        // Raindrops are done when they hit the bottom of the screen
+        if (this.kind === 'raindrop') return this.y + this.length / 2 >= canvas.height;
         // Leave room for a balloon's string hanging below it
         return this.rising
           ? this.y + this.radius * 3.5 < 0
@@ -347,25 +364,22 @@
       }
 
       drawRaindrop() {
-        const r = this.radius;
+        // A thin streak along the direction of travel, fading out toward its tail
+        const speed = Math.hypot(this.speedX, this.speedY);
+        const dx = (this.speedX / speed) * this.length / 2;
+        const dy = (this.speedY / speed) * this.length / 2;
+        const gradient = ctx.createLinearGradient(this.x - dx, this.y - dy, this.x + dx, this.y + dy);
+        gradient.addColorStop(0, 'rgba(205, 225, 245, 0)');
+        gradient.addColorStop(1, this.color);
 
-        // Teardrop with the point on top
+        ctx.globalAlpha = 0.3 + 0.6 * this.depth;
         ctx.beginPath();
-        ctx.moveTo(this.x, this.y - r * 1.4);
-        ctx.bezierCurveTo(this.x + r * 0.2, this.y - r * 0.6, this.x + r, this.y - r * 0.1, this.x + r, this.y + r * 0.3);
-        ctx.arc(this.x, this.y + r * 0.3, r, 0, Math.PI);
-        ctx.bezierCurveTo(this.x - r, this.y - r * 0.1, this.x - r * 0.2, this.y - r * 0.6, this.x, this.y - r * 1.4);
-        ctx.fillStyle = this.color;
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.moveTo(this.x - dx, this.y - dy);
+        ctx.lineTo(this.x + dx, this.y + dy);
+        ctx.lineWidth = 1 + 1.6 * this.depth;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = gradient;
         ctx.stroke();
-
-        // Highlight
-        ctx.beginPath();
-        ctx.ellipse(this.x - r * 0.4, this.y + r * 0.2, r * 0.15, r * 0.35, 0.3, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-        ctx.fill();
       }
 
       // Returns true when the item should be removed
@@ -403,9 +417,12 @@
             particles.push(new Particle(this.x, this.y, color, rand(0.8, 1.4), 2));
           }
         } else if (this.kind === 'raindrop') {
+          // Burst at the head of the streak, where the drop actually is
           SOUNDS.raindrop();
-          particles.push(new Ripple(this.x, this.y + this.radius * 0.3, this.radius * 3.5));
-          for (let i = 0; i < 6; i++) particles.push(new Particle(this.x, this.y, this.color, 0.8));
+          const headX = this.x + this.speedX / Math.hypot(this.speedX, this.speedY) * this.length / 2;
+          const headY = this.y + this.speedY / Math.hypot(this.speedX, this.speedY) * this.length / 2;
+          particles.push(new Ripple(headX, headY, 26));
+          for (let i = 0; i < 8; i++) particles.push(new Particle(headX, headY, this.color, 0.6));
         } else if (this.kind === 'balloon') {
           SOUNDS.balloon();
           for (let i = 0; i < 12; i++) particles.push(new Particle(this.x, this.y, this.color, 1.5));
@@ -449,7 +466,7 @@
       }
     }
 
-    // An expanding ring, used for raindrop splashes. Lives in the particles list.
+    // An expanding ring, used where raindrops land or are popped. Lives in the particles list.
     class Ripple {
       constructor(x, y, maxRadius) {
         this.x = x;
@@ -470,7 +487,8 @@
         ctx.beginPath();
         // Flattened ellipse so it looks like a ring on a surface
         ctx.ellipse(this.x, this.y, this.radius, this.radius * 0.35, 0, 0, Math.PI * 2);
-        ctx.lineWidth = 2;
+        // Thinner rings for the small splashes where rain lands
+        ctx.lineWidth = this.maxRadius > 15 ? 2 : 1;
         ctx.strokeStyle = 'rgba(200, 230, 255, 0.9)';
         ctx.stroke();
         ctx.restore();
@@ -479,7 +497,7 @@
 
     // Spawn Loop
     let spawnCounter = 0;
-    const spawnRate = 45; // Spawn frame frequency
+    const spawnRate = 45; // Default frames between spawns; themes can override with spawnEvery
     let spawning = true;
 
     // Tray menu controls
@@ -497,46 +515,49 @@
     });
     ipcRenderer.on('clear-bubbles', () => {
       bubbles.length = 0;
-      hoveredBubble = null;
-      ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
+      updateHover();
     });
 
     // Mouse Hit Detection
     let hoveredBubble = null;
+    let mouse = null;            // Last known cursor position
+    let catchingClicks = false;  // Whether the window currently takes clicks instead of passing them through
+    ipcRenderer.send('set-ignore-mouse-events', true, { forward: true }); // Match that state after a reload
 
-    window.addEventListener('mousemove', (e) => {
-      const mouseX = e.clientX;
-      const mouseY = e.clientY;
-
-      hoveredBubble = null;
-
+    function findItemAt(x, y) {
       for (let i = bubbles.length - 1; i >= 0; i--) {
         const b = bubbles[i];
-        const dist = Math.hypot(mouseX - b.x, mouseY - b.y);
-        if (dist <= b.radius) {
-          hoveredBubble = b;
-          break;
-        }
+        if (Math.hypot(x - b.x, y - b.y) <= b.radius) return b;
       }
+      return null;
+    }
 
-      // Toggle click pass-through based on hover state
-      if (hoveredBubble) {
-        ipcRenderer.send('set-ignore-mouse-events', false);
-      } else {
-        ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
-      }
-    });
-
-    window.addEventListener('click', () => {
-      if (hoveredBubble) {
-        const index = bubbles.indexOf(hoveredBubble);
-        if (index > -1) {
-          if (hoveredBubble.pop()) bubbles.splice(index, 1);
-          hoveredBubble = null;
-          // Re-evaluate mouse events after popping
+    // Take clicks only while the cursor is over something poppable. Runs on every mouse move
+    // and every frame, so an item drifting out from under a still cursor releases the click.
+    function updateHover() {
+      hoveredBubble = mouse ? findItemAt(mouse.x, mouse.y) : null;
+      const shouldCatch = !!hoveredBubble;
+      if (shouldCatch !== catchingClicks) {
+        catchingClicks = shouldCatch;
+        if (shouldCatch) {
+          ipcRenderer.send('set-ignore-mouse-events', false);
+        } else {
           ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
         }
       }
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      mouse = { x: e.clientX, y: e.clientY };
+      updateHover();
+    });
+
+    // Pop on press rather than release, and only if something is actually under the cursor
+    window.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const target = findItemAt(e.clientX, e.clientY);
+      if (target && target.pop()) bubbles.splice(bubbles.indexOf(target), 1);
+      updateHover();
     });
 
     // Main Game Loop
@@ -545,7 +566,7 @@
 
       // Spawn Bubbles
       if (spawning) spawnCounter++;
-      if (spawnCounter >= spawnRate) {
+      if (spawnCounter >= (currentTheme().spawnEvery || spawnRate)) {
         bubbles.push(new Bubble());
         spawnCounter = 0;
       }
@@ -558,9 +579,15 @@
 
         // Remove off-screen bubbles
         if (b.isOffScreen()) {
+          // Rain leaves a small splash where it lands
+          if (b.kind === 'raindrop') {
+            particles.push(new Ripple(b.x + b.speedX, canvas.height - 4, rand(6, 12) * b.depth + 3));
+          }
           bubbles.splice(i, 1);
         }
       }
+
+      updateHover();
 
       // Update & Draw Particles
       for (let i = particles.length - 1; i >= 0; i--) {
