@@ -5,7 +5,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electronmon .",
-    "dist": "electron-builder --mac"
+    "dist": "electron-builder --mac --publish never"
   },
   "devDependencies": {
     "electron": "^44.9.0",
