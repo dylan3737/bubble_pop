@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bubbleCanvas"></canvas>
+
+  <script>
+    const { ipcRenderer } = require('electron');
+    const canvas = document.getElementById('bubbleCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Sound Synthesizer for Popping Effects (No external files needed)
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playPopSound() {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      osc.type = 'sine';
+      // Pitch drop creates a satisfying "pop" sound
+      osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.08);
+
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.08);
+    }
+
+    // Entities
+    const bubbles = [];
+    const particles = [];
+
+    class Bubble {
+      constructor() {
+        this.radius = Math.random() * 20 + 15; // 15px - 35px
+        this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+        this.y = -this.radius;
+        this.speedY = Math.random() * 1.5 + 0.8;
+        this.wobbleAngle = Math.random() * Math.PI * 2;
+        this.wobbleSpeed = Math.random() * 0.03 + 0.01;
+        this.wobbleAmp = Math.random() * 1.5 + 0.5;
+        this.color = `hsla(${Math.random() * 60 + 180}, 80%, 75%, 0.6)`; // Pastel blue/cyan tones
+      }
+
+      update() {
+        this.y += this.speedY;
+        this.wobbleAngle += this.wobbleSpeed;
+        this.x += Math.sin(this.wobbleAngle) * this.wobbleAmp;
+      }
+
+      draw() {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        
+        // Bubble Fill & Outline
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.stroke();
+
+        // Shiny Highlight Effect
+        ctx.beginPath();
+        ctx.arc(this.x - this.radius * 0.3, this.y - this.radius * 0.3, this.radius * 0.25, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      pop() {
+        playPopSound();
+        // Create splash particles
+        for (let i = 0; i < 8; i++) {
+          particles.push(new Particle(this.x, this.y, this.color));
+        }
+      }
+    }
+
+    class Particle {
+      constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.radius = Math.random() * 3 + 1;
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * 4 + 1;
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+        this.life = 1.0;
+        this.decay = Math.random() * 0.05 + 0.03;
+        this.color = color;
+      }
+
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life -= this.decay;
+      }
+
+      draw() {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, this.life);
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Spawn Loop
+    let spawnCounter = 0;
+    const spawnRate = 45; // Spawn frame frequency
+
+    // Mouse Hit Detection
+    let hoveredBubble = null;
+
+    window.addEventListener('mousemove', (e) => {
+      const mouseX = e.clientX;
+      const mouseY = e.clientY;
+
+      hoveredBubble = null;
+
+      for (let i = bubbles.length - 1; i >= 0; i--) {
+        const b = bubbles[i];
+        const dist = Math.hypot(mouseX - b.x, mouseY - b.y);
+        if (dist <= b.radius) {
+          hoveredBubble = b;
+          break;
+        }
+      }
+
+      // Toggle click pass-through based on hover state
+      if (hoveredBubble) {
+        ipcRenderer.send('set-ignore-mouse-events', false);
+      } else {
+        ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
+      }
+    });
+
+    window.addEventListener('click', () => {
+      if (hoveredBubble) {
+        const index = bubbles.indexOf(hoveredBubble);
+        if (index > -1) {
+          hoveredBubble.pop();
+          bubbles.splice(index, 1);
+          hoveredBubble = null;
+          // Re-evaluate mouse events after popping
+          ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
+        }
+      }
+    });
+
+    // Main Game Loop
+    function animate() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Spawn Bubbles
+      spawnCounter++;
+      if (spawnCounter >= spawnRate) {
+        bubbles.push(new Bubble());
+        spawnCounter = 0;
+      }
+
+      // Update & Draw Bubbles
+      for (let i = bubbles.length - 1; i >= 0; i--) {
+        const b = bubbles[i];
+        b.update();
+        b.draw();
+
+        // Remove off-screen bubbles
+        if (b.y - b.radius > canvas.height) {
+          bubbles.splice(i, 1);
+        }
+      }
+
+      // Update & Draw Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.update();
+        p.draw();
+
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
