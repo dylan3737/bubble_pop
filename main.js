@@ -13,7 +13,10 @@ const THEMES = [
   { id: 'sunset', label: 'Sunset' },
   { id: 'forest', label: 'Forest' },
   { id: 'candy', label: 'Candy' },
-  { id: 'soap', label: 'Soap' }
+  { id: 'soap', label: 'Soap' },
+  { type: 'separator' },
+  { id: 'popcorn', label: 'Popcorn' },
+  { id: 'balloons', label: 'Balloons' }
 ];
 
 // Saved settings live in the app's user data folder so they survive restarts
@@ -100,16 +103,18 @@ function updateTrayMenu() {
     },
     {
       label: 'Theme',
-      submenu: THEMES.map((theme) => ({
+      submenu: THEMES.map((theme) => theme.type ? theme : {
         label: theme.label,
-        type: 'radio',
+        type: 'checkbox',
         checked: settings.theme === theme.id,
         click: () => {
           settings.theme = theme.id;
           saveSettings();
           win.webContents.send('set-theme', theme.id);
+          // Rebuild so only the chosen theme shows a checkmark
+          updateTrayMenu();
         }
-      }))
+      })
     },
     { label: 'Clear Bubbles', click: () => win.webContents.send('clear-bubbles') },
     { type: 'separator' },

@@ -36,67 +36,143 @@
 
     // Sound Synthesizer for Popping Effects (No external files needed)
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    function playPopSound() {
+    function wakeAudio() {
       if (audioCtx.state === 'suspended') audioCtx.resume();
-      
+    }
+
+    // A pitch sweep: a quick drop from high to low reads as a "pop"
+    function playTone(type, startFreq, endFreq, duration, volume) {
+      wakeAudio();
+      const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
 
-      osc.type = 'sine';
-      // Pitch drop creates a satisfying "pop" sound
-      osc.frequency.setValueAtTime(600, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.08);
+      osc.type = type;
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
 
-      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + duration);
 
       osc.connect(gain);
       gain.connect(audioCtx.destination);
 
       osc.start();
-      osc.stop(audioCtx.currentTime + 0.08);
+      osc.stop(now + duration);
     }
 
-    // Entities
+    // A short burst of filtered noise, for snaps, crunches and bangs
+    function playNoise(duration, volume, filterFreq) {
+      wakeAudio();
+      const now = audioCtx.currentTime;
+      const buffer = audioCtx.createBuffer(1, Math.ceil(audioCtx.sampleRate * duration), audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+      const source = audioCtx.createBufferSource();
+      const filter = audioCtx.createBiquadFilter();
+      const gain = audioCtx.createGain();
+
+      source.buffer = buffer;
+      filter.type = 'bandpass';
+      filter.frequency.value = filterFreq;
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + duration);
+
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      source.start();
+    }
+
+    const SOUNDS = {
+      bubble: () => playTone('sine', 600, 100, 0.08, 0.3),
+      kernel: () => {
+        playNoise(0.06, 0.6, 2500);
+        playTone('triangle', 900, 250, 0.05, 0.25);
+      },
+      crunch: () => playNoise(0.12, 0.35, 1200),
+      balloon: () => {
+        playNoise(0.15, 0.7, 1800);
+        playTone('sine', 300, 60, 0.12, 0.4);
+      }
+    };
+
+    // Entities (anything poppable: bubbles, popcorn, balloons)
     const bubbles = [];
     const particles = [];
 
-    // Color themes, picked from the tray menu (ids must match THEMES in main.js)
+    // Themes, picked from the tray menu (ids must match THEMES in main.js)
     const rand = (min, max) => Math.random() * (max - min) + min;
     const THEMES = {
-      ocean: () => `hsla(${rand(180, 240)}, 80%, 75%, 0.6)`,
-      rainbow: () => `hsla(${rand(0, 360)}, 85%, 70%, 0.6)`,
-      sunset: () => `hsla(${rand(-20, 45)}, 90%, 68%, 0.6)`,
-      forest: () => `hsla(${rand(85, 160)}, 60%, 62%, 0.6)`,
-      candy: () => `hsla(${rand(280, 345)}, 85%, 78%, 0.6)`,
-      soap: () => `hsla(${rand(180, 300)}, 30%, 92%, 0.45)`
+      ocean: { kind: 'bubble', color: () => `hsla(${rand(180, 240)}, 80%, 75%, 0.6)` },
+      rainbow: { kind: 'bubble', color: () => `hsla(${rand(0, 360)}, 85%, 70%, 0.6)` },
+      sunset: { kind: 'bubble', color: () => `hsla(${rand(-20, 45)}, 90%, 68%, 0.6)` },
+      forest: { kind: 'bubble', color: () => `hsla(${rand(85, 160)}, 60%, 62%, 0.6)` },
+      candy: { kind: 'bubble', color: () => `hsla(${rand(280, 345)}, 85%, 78%, 0.6)` },
+      soap: { kind: 'bubble', color: () => `hsla(${rand(180, 300)}, 30%, 92%, 0.45)` },
+      popcorn: { kind: 'popcorn', color: () => `hsl(${rand(36, 44)}, 85%, 55%)` },
+      balloons: { kind: 'balloon', color: () => `hsl(${rand(0, 360)}, 75%, 55%)` }
     };
     let theme = 'ocean';
-    const randomColor = () => (THEMES[theme] || THEMES.ocean)();
+    const currentTheme = () => THEMES[theme] || THEMES.ocean;
 
     class Bubble {
       constructor() {
-        this.radius = Math.random() * 20 + 15; // 15px - 35px
+        const t = currentTheme();
+        this.kind = t.kind;
+        this.color = t.color();
+        this.radius = this.kind === 'popcorn' ? rand(11, 15) : rand(15, 35);
         this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
-        this.y = -this.radius;
-        this.speedY = Math.random() * 1.5 + 0.8;
+
+        // Balloons rise from below the screen; everything else falls from above
+        this.rising = this.kind === 'balloon';
+        this.y = this.rising ? canvas.height + this.radius : -this.radius;
+        this.speedY = this.rising ? -rand(0.8, 1.8) : rand(0.8, 2.3);
+        this.fallSpeed = this.speedY;
+
         this.wobbleAngle = Math.random() * Math.PI * 2;
         this.wobbleSpeed = Math.random() * 0.03 + 0.01;
         this.wobbleAmp = Math.random() * 1.5 + 0.5;
-        this.color = randomColor();
+        this.angle = Math.random() * Math.PI * 2;
+        this.spin = rand(-0.03, 0.03);
+        this.popped = false; // Popcorn: kernel until the first click
       }
 
       update() {
+        // Popped popcorn jumps up, then gravity brings it back to its normal fall speed
+        if (this.kind === 'popcorn' && this.popped) {
+          this.speedY = Math.min(this.speedY + 0.15, this.fallSpeed);
+        }
         this.y += this.speedY;
         this.wobbleAngle += this.wobbleSpeed;
         this.x += Math.sin(this.wobbleAngle) * this.wobbleAmp;
+        this.angle += this.spin;
+      }
+
+      isOffScreen() {
+        // Leave room for a balloon's string hanging below it
+        return this.rising
+          ? this.y + this.radius * 3.5 < 0
+          : this.y - this.radius > canvas.height;
       }
 
       draw() {
         ctx.save();
+        if (this.kind === 'popcorn') {
+          this.popped ? this.drawPopcorn() : this.drawKernel();
+        } else if (this.kind === 'balloon') {
+          this.drawBalloon();
+        } else {
+          this.drawBubble();
+        }
+        ctx.restore();
+      }
+
+      drawBubble() {
         ctx.beginPath();
         ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-        
+
         // Bubble Fill & Outline
         ctx.fillStyle = this.color;
         ctx.fill();
@@ -109,24 +185,147 @@
         ctx.arc(this.x - this.radius * 0.3, this.y - this.radius * 0.3, this.radius * 0.25, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
         ctx.fill();
-
-        ctx.restore();
       }
 
-      pop() {
-        playPopSound();
-        // Create splash particles
-        for (let i = 0; i < 8; i++) {
-          particles.push(new Particle(this.x, this.y, this.color));
+      drawKernel() {
+        const r = this.radius;
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+
+        // Teardrop-shaped golden kernel
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.bezierCurveTo(r * 0.9, -r * 0.6, r * 0.8, r * 0.7, 0, r);
+        ctx.bezierCurveTo(-r * 0.8, r * 0.7, -r * 0.9, -r * 0.6, 0, -r);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(120, 70, 20, 0.8)';
+        ctx.stroke();
+
+        // Pale tip where it attached to the cob
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.7, r * 0.3, r * 0.2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 240, 200, 0.9)';
+        ctx.fill();
+
+        // Shine
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.25, -r * 0.35, r * 0.15, r * 0.3, -0.3, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+        ctx.fill();
+      }
+
+      drawPopcorn() {
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+
+        // Outline every puff first, then fill them all, so only the outer edge shows
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(190, 150, 90, 0.9)';
+        for (const p of this.puffs) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.stroke();
         }
+        ctx.fillStyle = '#fffaf0';
+        for (const p of this.puffs) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // A splash of butter and the leftover hull
+        ctx.beginPath();
+        ctx.arc(this.radius * 0.2, -this.radius * 0.1, this.radius * 0.3, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(250, 205, 80, 0.55)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(0, this.radius * 0.55, this.radius * 0.25, this.radius * 0.15, 0, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+      }
+
+      drawBalloon() {
+        const r = this.radius;
+        const bottom = this.y + r;
+
+        // String trailing below, swaying with the wobble
+        const sway = Math.sin(this.wobbleAngle * 2) * r * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(this.x, bottom + r * 0.15);
+        ctx.quadraticCurveTo(this.x + sway, bottom + r * 1.2, this.x - sway * 0.5, bottom + r * 2.5);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.stroke();
+
+        // Knot
+        ctx.beginPath();
+        ctx.moveTo(this.x, bottom - 2);
+        ctx.lineTo(this.x - r * 0.15, bottom + r * 0.18);
+        ctx.lineTo(this.x + r * 0.15, bottom + r * 0.18);
+        ctx.closePath();
+        ctx.fillStyle = this.color;
+        ctx.fill();
+
+        // Body
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y, r * 0.85, r, 0, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
+        ctx.stroke();
+
+        // Highlight
+        ctx.beginPath();
+        ctx.ellipse(this.x - r * 0.35, this.y - r * 0.4, r * 0.15, r * 0.28, -0.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.fill();
+      }
+
+      // Returns true when the item should be removed
+      pop() {
+        if (this.kind === 'popcorn' && !this.popped) {
+          // First click: the kernel bursts into popcorn and jumps
+          SOUNDS.kernel();
+          this.popped = true;
+          this.radius *= 1.7;
+          this.puffs = [{ x: 0, y: 0, r: this.radius * 0.5 }];
+          const count = 5 + Math.floor(Math.random() * 3);
+          for (let i = 0; i < count; i++) {
+            const a = (i / count) * Math.PI * 2 + rand(-0.3, 0.3);
+            const d = this.radius * rand(0.35, 0.55);
+            this.puffs.push({ x: Math.cos(a) * d, y: Math.sin(a) * d, r: this.radius * rand(0.3, 0.45) });
+          }
+          this.speedY = -rand(3, 5);
+          this.spin = rand(-0.08, 0.08);
+          for (let i = 0; i < 4; i++) particles.push(new Particle(this.x, this.y, this.color));
+          return false;
+        }
+
+        if (this.kind === 'popcorn') {
+          // Second click: eaten, leaving crumbs
+          SOUNDS.crunch();
+          for (let i = 0; i < 10; i++) {
+            particles.push(new Particle(this.x, this.y, i % 3 ? '#fffaf0' : 'rgb(250, 205, 80)'));
+          }
+        } else if (this.kind === 'balloon') {
+          SOUNDS.balloon();
+          for (let i = 0; i < 12; i++) particles.push(new Particle(this.x, this.y, this.color, 1.5));
+        } else {
+          SOUNDS.bubble();
+          for (let i = 0; i < 8; i++) particles.push(new Particle(this.x, this.y, this.color));
+        }
+        return true;
       }
     }
 
     class Particle {
-      constructor(x, y, color) {
+      constructor(x, y, color, size = 1) {
         this.x = x;
         this.y = y;
-        this.radius = Math.random() * 3 + 1;
+        this.radius = (Math.random() * 3 + 1) * size;
         const angle = Math.random() * Math.PI * 2;
         const speed = Math.random() * 4 + 1;
         this.vx = Math.cos(angle) * speed;
@@ -164,8 +363,12 @@
     });
     ipcRenderer.on('set-theme', (event, value) => {
       theme = value;
-      // Recolor bubbles already on screen so the change shows right away
-      for (const b of bubbles) b.color = randomColor();
+      // Recolor items of the same kind so the change shows right away;
+      // items of another kind keep their look and finish their trip off screen
+      const t = currentTheme();
+      for (const b of bubbles) {
+        if (b.kind === t.kind) b.color = t.color();
+      }
     });
     ipcRenderer.on('clear-bubbles', () => {
       bubbles.length = 0;
@@ -203,8 +406,7 @@
       if (hoveredBubble) {
         const index = bubbles.indexOf(hoveredBubble);
         if (index > -1) {
-          hoveredBubble.pop();
-          bubbles.splice(index, 1);
+          if (hoveredBubble.pop()) bubbles.splice(index, 1);
           hoveredBubble = null;
           // Re-evaluate mouse events after popping
           ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
@@ -230,7 +432,7 @@
         b.draw();
 
         // Remove off-screen bubbles
-        if (b.y - b.radius > canvas.height) {
+        if (b.isOffScreen()) {
           bubbles.splice(i, 1);
         }
       }
