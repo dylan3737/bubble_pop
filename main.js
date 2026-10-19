@@ -23,7 +23,7 @@ const THEMES = [
 
 // Saved settings live in the app's user data folder so they survive restarts
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { theme: 'ocean' };
+let settings = { theme: 'ocean', aboveWindows: false };
 
 function loadSettings() {
   try {
@@ -66,11 +66,8 @@ function createGameWidget() {
   if (process.platform === 'darwin') {
     // Follow the user across Spaces
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    // Sit one level below normal app windows, so the bubbles stay on the desktop
-    // behind everything but above the desktop icons, where they can still be clicked.
-    // (The 'desktop' window type goes below the wallpaper and can't receive clicks.)
-    win.setAlwaysOnTop(true, 'normal', -1);
   }
+  applyWindowLayer();
 
   // Pass-through initial state: ignore clicks unless over the sprite
   win.setIgnoreMouseEvents(true, { forward: true });
@@ -78,6 +75,19 @@ function createGameWidget() {
   // Rebuild the menu when visibility changes so the checkbox stays in sync
   win.on('show', updateTrayMenu);
   win.on('hide', updateTrayMenu);
+}
+
+function applyWindowLayer() {
+  if (settings.aboveWindows) {
+    win.setAlwaysOnTop(true, 'floating');
+  } else if (process.platform === 'darwin') {
+    // Sit one level below normal app windows, so items stay on the desktop
+    // behind everything but above the desktop icons, where they can still be clicked.
+    // (The 'desktop' window type goes below the wallpaper and can't receive clicks.)
+    win.setAlwaysOnTop(true, 'normal', -1);
+  } else {
+    win.setAlwaysOnTop(false);
+  }
 }
 
 function createTray() {
@@ -121,6 +131,16 @@ function updateTrayMenu() {
           updateTrayMenu();
         }
       })
+    },
+    {
+      label: 'Float Above Windows',
+      type: 'checkbox',
+      checked: settings.aboveWindows,
+      click: (item) => {
+        settings.aboveWindows = item.checked;
+        saveSettings();
+        applyWindowLayer();
+      }
     },
     { label: 'Clear Bubbles', click: () => win.webContents.send('clear-bubbles') },
     { type: 'separator' },
