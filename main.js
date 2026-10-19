@@ -16,7 +16,9 @@ const THEMES = [
   { id: 'soap', label: 'Soap' },
   { type: 'separator' },
   { id: 'popcorn', label: 'Popcorn' },
-  { id: 'balloons', label: 'Balloons' }
+  { id: 'balloons', label: 'Balloons' },
+  { id: 'fireworks', label: 'Fireworks' },
+  { id: 'raindrops', label: 'Raindrops' }
 ];
 
 // Saved settings live in the app's user data folder so they survive restarts
@@ -61,9 +63,13 @@ function createGameWidget() {
 
   win.loadFile('index.html');
 
-  // Follow the user across Spaces on macOS
   if (process.platform === 'darwin') {
+    // Follow the user across Spaces
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // Sit one level below normal app windows, so the bubbles stay on the desktop
+    // behind everything but above the desktop icons, where they can still be clicked.
+    // (The 'desktop' window type goes below the wallpaper and can't receive clicks.)
+    win.setAlwaysOnTop(true, 'normal', -1);
   }
 
   // Pass-through initial state: ignore clicks unless over the sprite
