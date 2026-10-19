@@ -143,6 +143,17 @@
     // Spawn Loop
     let spawnCounter = 0;
     const spawnRate = 45; // Spawn frame frequency
+    let spawning = true;
+
+    // Tray menu controls
+    ipcRenderer.on('set-spawning', (event, value) => {
+      spawning = value;
+    });
+    ipcRenderer.on('clear-bubbles', () => {
+      bubbles.length = 0;
+      hoveredBubble = null;
+      ipcRenderer.send('set-ignore-mouse-events', true, { forward: true });
+    });
 
     // Mouse Hit Detection
     let hoveredBubble = null;
@@ -188,7 +199,7 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       // Spawn Bubbles
-      spawnCounter++;
+      if (spawning) spawnCounter++;
       if (spawnCounter >= spawnRate) {
         bubbles.push(new Bubble());
         spawnCounter = 0;
