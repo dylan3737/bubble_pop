@@ -87,12 +87,20 @@ function syncOverlays() {
   }
 }
 
+// The area an overlay covers. macOS uses the whole display; elsewhere, stop at the taskbar
+// so items don't fall behind it.
+function overlayArea(display) {
+  return process.platform === 'darwin' ? display.bounds : display.workArea;
+}
+
 function createOverlay(display) {
-  const { x, y, width, height } = display.bounds;
+  const { x, y, width, height } = overlayArea(display);
 
   const win = new BrowserWindow({
     x, y, width, height,
     show: visible,
+    // Windows: a toolbar window stays out of Alt+Tab and the taskbar
+    ...(process.platform === 'win32' && { type: 'toolbar' }),
     frame: false,
     transparent: true,
     resizable: false,
@@ -134,7 +142,7 @@ function createOverlay(display) {
 }
 
 function fitToDisplay(win, display) {
-  const { x, y, width, height } = display.bounds;
+  const { x, y, width, height } = overlayArea(display);
   const bounds = win.getBounds();
   if (bounds.x !== x || bounds.y !== y || bounds.width !== width || bounds.height !== height) {
     win.setBounds({ x, y, width, height });
@@ -198,10 +206,14 @@ function choiceSubmenu(key, choices, onChange) {
 }
 
 function createTray() {
-  // "Template" in the filename lets macOS recolor the icon for light/dark menu bars
-  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'trayTemplate.png'));
+  // On macOS, "Template" in the filename lets the system recolor the icon for light/dark
+  // menu bars. Other platforms get the colored icon, which shows on any taskbar color.
+  const iconFile = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png';
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', iconFile));
   tray = new Tray(icon);
   tray.setToolTip('Desktop Bubbles');
+  // Windows only opens a tray menu on right-click by default; open it on left-click too
+  if (process.platform === 'win32') tray.on('click', () => tray.popUpContextMenu());
   updateTrayMenu();
 }
 

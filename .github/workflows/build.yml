@@ -1,4 +1,4 @@
-name: Build Mac app
+name: Build apps
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  mac:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -24,4 +24,24 @@ jobs:
         with:
           name: Desktop-Bubbles-mac
           path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run dist:win
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Desktop-Bubbles-windows
+          path: dist/*.exe
           if-no-files-found: error
