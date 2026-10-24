@@ -151,7 +151,10 @@ function fitToDisplay(win, display) {
 
 function applyWindowLayer(win) {
   if (settings.aboveWindows) {
-    win.setAlwaysOnTop(true, 'floating');
+    // On Windows, Electron moves 'floating' windows to just behind the taskbar each time
+    // they're activated, which lets other windows cover them. 'screen-saver' is plain
+    // always-on-top there. On macOS 'screen-saver' would even cover menus, so keep 'floating'.
+    win.setAlwaysOnTop(true, process.platform === 'win32' ? 'screen-saver' : 'floating');
   } else if (process.platform === 'darwin') {
     // Sit one level below normal app windows, so items stay on the desktop
     // behind everything but above the desktop icons, where they can still be clicked.
