@@ -83,4 +83,4 @@ This creates `dist/Desktop-Bubbles-Setup-<version>.exe`. Running it installs the
    ```
 3. GitHub Actions runs the tests, builds both installers and publishes a release named after the version, listing the changes since the previous release.
 
-The tag must match `package.json`, or the release step stops. You can also create the release on GitHub's website (**Releases → Draft a new release**, with a new tag like `v1.2.0`); the installers are added to it once they're built.
+The tag must match `package.json`, or the release step stops. You can also create the release on GitHub's website (**Releases → Draft a new release**, with a new tag like `v1.2.0`); the installers are added to it once they're built, and if you leave the description empty, the install steps and list of changes are filled in.
