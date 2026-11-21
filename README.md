@@ -16,6 +16,10 @@ Poppable things floating on your desktop, on Mac and Windows: bubbles, popcorn, 
 
 The top of the menu, and the icon's tooltip, show how many things you've popped so far. That count and your settings are saved between launches.
 
+## Download
+
+Get the latest installers from the repository's **Releases** page: the `.dmg` for Mac, the `Setup` `.exe` for Windows. Each release lists what changed and how to install.
+
 ## Requirements
 
 macOS 13 (Ventura) or later, or Windows 10 or later (64-bit).
@@ -48,7 +52,7 @@ npm run dist
 
 This creates a DMG in `dist/` (plus the bare app in `dist/mac-arm64/`). Open the DMG and drag **Desktop Bubbles** into **Applications**.
 
-Every push to `main` also builds the apps on GitHub Actions: open the repository's **Actions** tab, pick the latest **Build apps** run, and download **Desktop-Bubbles-mac** or **Desktop-Bubbles-windows** from its artifacts.
+Every push to `main` also builds the apps on GitHub Actions: open the repository's **Actions** tab, pick the latest **Build apps** run, and download **Desktop-Bubbles-mac** or **Desktop-Bubbles-windows** from its artifacts. Those builds are kept for 90 days; releases (below) are kept for good.
 
 The app is ad-hoc signed, which is enough to run on the Mac that built it. A DMG downloaded from GitHub is quarantined by macOS, so Gatekeeper will refuse to open it; after copying the app to Applications, clear the quarantine flag once:
 
@@ -67,4 +71,16 @@ npm install
 npm run dist:win
 ```
 
-This creates `dist/Desktop Bubbles Setup <version>.exe`. Running it installs the app for your user account, with no admin prompt, and adds Start menu and desktop shortcuts. Because the installer isn't signed, Windows SmartScreen will warn the first time: click **More info**, then **Run anyway**.
+This creates `dist/Desktop-Bubbles-Setup-<version>.exe`. Running it installs the app for your user account, with no admin prompt, and adds Start menu and desktop shortcuts. Because the installer isn't signed, Windows SmartScreen will warn the first time: click **More info**, then **Run anyway**.
+
+## Release a new version
+
+1. Set the new version in `package.json` (for example `1.2.0`) and push it to `main`.
+2. Tag that commit with the same version and push the tag:
+   ```
+   git tag v1.2.0
+   git push origin v1.2.0
+   ```
+3. GitHub Actions runs the tests, builds both installers and publishes a release named after the version, listing the changes since the previous release.
+
+The tag must match `package.json`, or the release step stops. You can also create the release on GitHub's website (**Releases → Draft a new release**, with a new tag like `v1.2.0`); the installers are added to it once they're built.

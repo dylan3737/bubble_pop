@@ -1,6 +1,6 @@
 {
   "name": "desktop-bubbles",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -32,7 +32,8 @@
       "hardenedRuntime": false,
       "extendInfo": {
         "LSUIElement": true
-      }
+      },
+      "artifactName": "Desktop-Bubbles-${version}-${arch}.${ext}"
     },
     "win": {
       "target": [
@@ -44,7 +45,8 @@
       "oneClick": true,
       "perMachine": false,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "artifactName": "Desktop-Bubbles-Setup-${version}.${ext}"
     }
   },
   "author": "dylan3737"
