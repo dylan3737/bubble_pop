@@ -6,7 +6,25 @@ on:
   workflow_dispatch:
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # The tests open real windows, so they need a virtual display
+      - run: sudo apt-get install -y xvfb
+
+      - run: xvfb-run -a npm test
+
   mac:
+    needs: test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -27,6 +45,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7

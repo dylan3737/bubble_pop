@@ -46,7 +46,10 @@ const SCREENS = [
 
 // Saved settings live in the app's user data folder so they survive restarts
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { theme: 'ocean', aboveWindows: false, volume: 1, amount: 'normal', screens: 'main' };
+let settings = {
+  theme: 'ocean', aboveWindows: false, volume: 1, amount: 'normal', screens: 'main',
+  chains: true, popCount: 0
+};
 
 function loadSettings() {
   try {
@@ -62,6 +65,27 @@ function saveSettings() {
   } catch (err) {
     console.error('Could not save settings:', err);
   }
+}
+
+// Pops arrive quickly (chain reactions especially), so batch the save and the menu
+// rebuild instead of doing both on every pop
+let popSaveTimer = null;
+function countPop() {
+  settings.popCount++;
+  updatePopCountDisplay();
+  if (!popSaveTimer) {
+    popSaveTimer = setTimeout(() => {
+      popSaveTimer = null;
+      saveSettings();
+      updateTrayMenu();
+    }, 1000);
+  }
+}
+
+const popCountLabel = () => `${settings.popCount.toLocaleString()} popped`;
+
+function updatePopCountDisplay() {
+  if (tray) tray.setToolTip(`Desktop Bubbles: ${popCountLabel()}`);
 }
 
 // Create, refit or close overlays so there is exactly one per chosen display.
@@ -214,7 +238,7 @@ function createTray() {
   const iconFile = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png';
   const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', iconFile));
   tray = new Tray(icon);
-  tray.setToolTip('Desktop Bubbles');
+  updatePopCountDisplay();
   // Windows only opens a tray menu on right-click by default; open it on left-click too
   if (process.platform === 'win32') tray.on('click', () => tray.popUpContextMenu());
   updateTrayMenu();
@@ -224,6 +248,8 @@ function updateTrayMenu() {
   if (!tray) return;
 
   const menu = Menu.buildFromTemplate([
+    { label: popCountLabel(), enabled: false },
+    { type: 'separator' },
     {
       label: 'Show Bubbles',
       type: 'checkbox',
@@ -246,6 +272,16 @@ function updateTrayMenu() {
     { label: 'Amount', submenu: choiceSubmenu('amount', AMOUNTS) },
     { label: 'Sound', submenu: choiceSubmenu('volume', SOUND_LEVELS) },
     { label: 'Screens', submenu: choiceSubmenu('screens', SCREENS, syncOverlays) },
+    {
+      label: 'Chain Reactions',
+      type: 'checkbox',
+      checked: settings.chains,
+      click: (item) => {
+        settings.chains = item.checked;
+        saveSettings();
+        sendSettings();
+      }
+    },
     {
       label: 'Float Above Windows',
       type: 'checkbox',
@@ -291,6 +327,8 @@ function trackCursor() {
   }, 16);
 }
 
+ipcMain.on('popped', countPop);
+
 // Handle dynamic click interaction from renderer
 ipcMain.on('set-ignore-mouse-events', (event, ignore, options) => {
   const window = BrowserWindow.fromWebContents(event.sender);
@@ -316,6 +354,11 @@ app.whenReady().then(() => {
   // A packaged app has no console, so surface startup failures instead of failing silently
   dialog.showErrorBox('Desktop Bubbles failed to start', err.stack || String(err));
   app.quit();
+});
+
+// Save a pop count that's still waiting in the batch
+app.on('before-quit', () => {
+  if (popSaveTimer) saveSettings();
 });
 
 app.on('window-all-closed', () => {

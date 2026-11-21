@@ -10,10 +10,11 @@ Poppable things floating on your desktop, on Mac and Windows: bubbles, popcorn, 
 - **Amount**: Few, Normal or Lots.
 - **Sound**: Off, Quiet or Normal.
 - **Screens**: main screen only, or every connected screen.
+- **Chain Reactions**: popping sometimes sets off nearby items of the same kind in a short cascade (never rain).
 - **Float Above Windows**: on floats items over everything. Off keeps them on the desktop behind your windows on Mac; on Windows, off makes them behave like a normal window that others cover while you use them.
 - **Clear Bubbles**, **Launch at Login**, **Reload** and **Quit**.
 
-Settings are saved between launches.
+The top of the menu, and the icon's tooltip, show how many things you've popped so far. That count and your settings are saved between launches.
 
 ## Requirements
 
@@ -27,6 +28,17 @@ npm run dev     # runs the app and reloads on save
 ```
 
 `npm start` runs it without reloading. The first run downloads Electron, so it takes a little longer.
+
+## Test
+
+```
+npm test                  # every test file
+npm test -- chains        # only test files whose name contains "chains"
+```
+
+Each file in `test/` runs in a fresh copy of the app with its own empty settings, and checks behavior through the real tray menu and pages: popping, missed clicks, every theme, settings, chain reactions, the pop counter and multiple screens. The overlay windows appear on screen while tests run. On Linux without a desktop, run `xvfb-run -a npm test`.
+
+GitHub Actions runs the tests on every push, and only builds the apps if they pass.
 
 ## Build the Mac app
 

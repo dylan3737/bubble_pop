@@ -624,6 +624,7 @@
     ipcRenderer.on('settings', (event, s) => {
       spawning = s.spawning;
       amount = s.amount;
+      chains = s.chains;
       masterGain.gain.value = s.volume;
       if (s.theme !== theme) {
         theme = s.theme;
@@ -684,9 +685,37 @@
     window.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       const target = findItemAt(e.clientX, e.clientY);
-      if (target && target.pop()) bubbles.splice(bubbles.indexOf(target), 1);
+      if (target) popItem(target);
       updateHover();
     });
+
+    // Chain reactions: a pop sometimes sets off the nearest items of the same kind,
+    // which can set off their own neighbors, for a short cascade
+    const CHAIN_START_CHANCE = 0.3;    // Chance that a pop you click starts a chain
+    const CHAIN_CONTINUE_CHANCE = 0.6; // Chance that each chained pop keeps it going
+    const CHAIN_MAX_DEPTH = 4;
+    const CHAIN_REACH = 60;            // Extra gap (px) between edges a chain can jump
+    let chains = true;
+
+    function popItem(item, depth = 0) {
+      if (!bubbles.includes(item)) return; // Already popped by another link in the chain
+      // Popcorn chains stay within a stage: kernels pop kernels, popcorn pops popcorn
+      const wasPopped = item.popped;
+      if (item.pop()) bubbles.splice(bubbles.indexOf(item), 1);
+      ipcRenderer.send('popped');
+
+      if (!chains || item.kind === 'raindrop' || depth >= CHAIN_MAX_DEPTH) return;
+      if (Math.random() >= (depth === 0 ? CHAIN_START_CHANCE : CHAIN_CONTINUE_CHANCE)) return;
+      const neighbors = bubbles
+        .filter((o) => o.kind === item.kind && o.popped === wasPopped)
+        .map((o) => ({ o, gap: Math.hypot(o.x - item.x, o.y - item.y) - o.radius - item.radius }))
+        .filter((n) => n.gap <= CHAIN_REACH)
+        .sort((a, b) => a.gap - b.gap)
+        .slice(0, Math.random() < 0.5 ? 1 : 2);
+      for (const { o } of neighbors) {
+        setTimeout(() => popItem(o, depth + 1), rand(70, 140));
+      }
+    }
 
     // Main Game Loop
     function animate() {
