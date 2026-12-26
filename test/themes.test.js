@@ -1,6 +1,6 @@
 // Menu label -> the kind of item that theme spawns
 const THEME_KINDS = {
-  Ocean: 'bubble', Rainbow: 'bubble', Sunset: 'bubble', Forest: 'bubble', Candy: 'bubble', Soap: 'bubble',
+  Ocean: 'bubble', Rainbow: 'bubble', Sunset: 'bubble', Forest: 'leaf', Candy: 'bubble', Soap: 'bubble',
   Popcorn: 'popcorn', Balloons: 'balloon', Fireworks: 'firework', Raindrops: 'raindrop', Snow: 'snow', Leaves: 'leaf'
 };
 

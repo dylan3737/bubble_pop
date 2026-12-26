@@ -6,7 +6,7 @@ Poppable things floating on your desktop, on Mac and Windows: bubbles, popcorn, 
 
 - **Show Bubbles**: hide or show everything.
 - **Spawn New Bubbles**: pause new items; ones already on screen drift away.
-- **Theme**: six bubble color themes, Popcorn, Balloons, Fireworks, Raindrops, Snow, Leaves, or Seasonal (snow in winter, rain in spring, rainbow bubbles in summer, leaves in autumn).
+- **Theme**: five bubble color themes, Forest (green cartoon leaves), Popcorn, Balloons, Fireworks, Raindrops, Snow, Leaves, or Seasonal (snow in winter, rain in spring, rainbow bubbles in summer, leaves in autumn).
 - **Amount**: Few, Normal or Lots.
 - **Sound**: Off, Quiet or Normal.
 - **Screens**: main screen only, or every connected screen.
