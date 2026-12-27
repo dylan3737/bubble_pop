@@ -12,7 +12,6 @@ const THEMES = [
   { id: 'ocean', label: 'Ocean' },
   { id: 'rainbow', label: 'Rainbow' },
   { id: 'sunset', label: 'Sunset' },
-  { id: 'forest', label: 'Forest' },
   { id: 'candy', label: 'Candy' },
   { id: 'soap', label: 'Soap' },
   { type: 'separator' },
@@ -21,6 +20,7 @@ const THEMES = [
   { id: 'fireworks', label: 'Fireworks' },
   { id: 'raindrops', label: 'Raindrops' },
   { id: 'snow', label: 'Snow' },
+  { id: 'forest', label: 'Forest' },
   { id: 'leaves', label: 'Leaves' },
   { type: 'separator' },
   { id: 'seasonal', label: 'Seasonal (changes with the month)' }

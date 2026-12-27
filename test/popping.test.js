@@ -30,6 +30,18 @@ module.exports = (test) => {
     t.equal(await t.page(win, 'bubbles.length'), 0, 'items left after the second click');
   });
 
+  test('Forest leaves burst into little leaves, autumn leaves into crumbs', async (t) => {
+    const win = t.mainWindow();
+    for (const [theme, crumb] of [['Forest', 'LeafCrumb'], ['Leaves', 'Particle']]) {
+      await t.choose('Theme', theme);
+      await t.clear(win);
+      await t.place(win, 200, 200);
+      // Read straight after the pop, before the crumbs fade
+      const kinds = await t.page(win, 'popItem(bubbles[0]); [...new Set(particles.map((p) => p.constructor.name))]');
+      t.equal(kinds, [crumb], `${theme} pop effect`);
+    }
+  });
+
   test('every other theme pops with an effect', async (t) => {
     const win = t.mainWindow();
     for (const theme of ['Balloons', 'Fireworks', 'Raindrops', 'Snow', 'Leaves']) {
