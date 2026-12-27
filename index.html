@@ -27,9 +27,17 @@
     const canvas = document.getElementById('bubbleCanvas');
     const ctx = canvas.getContext('2d');
 
+    // The screen's size in CSS pixels, which all positions use. The canvas itself has one
+    // pixel per physical screen pixel, so drawing stays sharp on high-resolution screens.
+    let viewWidth = 0;
+    let viewHeight = 0;
     function resize() {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      const scale = window.devicePixelRatio || 1;
+      viewWidth = window.innerWidth;
+      viewHeight = window.innerHeight;
+      canvas.width = Math.round(viewWidth * scale);
+      canvas.height = Math.round(viewHeight * scale);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0); // Resizing the canvas resets this
     }
     window.addEventListener('resize', resize);
     resize();
@@ -167,11 +175,11 @@
         this.color = t.color();
         this.cartoon = !!t.cartoon; // Leaves only: drawn in the Forest theme's cartoon style
         this.radius = { popcorn: rand(11, 15), firework: rand(14, 18), snow: rand(8, 15), leaf: rand(14, 20) }[this.kind] || rand(15, 35);
-        this.x = Math.random() * (canvas.width - this.radius * 2) + this.radius;
+        this.x = Math.random() * (viewWidth - this.radius * 2) + this.radius;
 
         // Balloons and fireworks rise from below the screen; everything else falls from above
         this.rising = this.kind === 'balloon' || this.kind === 'firework';
-        this.y = this.rising ? canvas.height + this.radius : -this.radius;
+        this.y = this.rising ? viewHeight + this.radius : -this.radius;
         this.speedY = this.rising ? -rand(0.8, 1.8) : rand(0.8, 2.3);
         if (this.kind === 'firework') this.speedY = -rand(1.5, 2.5);
         if (this.kind === 'snow') this.speedY = rand(0.5, 1.3);
@@ -185,7 +193,7 @@
           // Generous hit area along the whole streak: thin, fast drops are hard to click
           this.radius = this.length / 2 + 8;
           // Start further left so the slant still covers the left edge of the screen
-          this.x = rand(-canvas.height * RAIN_SLANT, canvas.width);
+          this.x = rand(-viewHeight * RAIN_SLANT, viewWidth);
           this.y = -this.length;
         }
         this.fallSpeed = this.speedY;
@@ -208,26 +216,27 @@
         this.popped = false; // Popcorn: kernel until the first click
       }
 
-      update() {
+      // step: time passed, in 60ths of a second
+      update(step = 1) {
         // Popped popcorn jumps up, then gravity brings it back to its normal fall speed
         if (this.kind === 'popcorn' && this.popped) {
-          this.speedY = Math.min(this.speedY + 0.15, this.fallSpeed);
+          this.speedY = Math.min(this.speedY + 0.15 * step, this.fallSpeed);
         }
-        this.y += this.speedY;
-        this.x += this.speedX;
-        this.wobbleAngle += this.wobbleSpeed;
-        this.x += Math.sin(this.wobbleAngle) * this.wobbleAmp;
-        this.angle += this.spin;
-        this.flip += this.flipSpeed;
+        this.y += this.speedY * step;
+        this.x += this.speedX * step;
+        this.wobbleAngle += this.wobbleSpeed * step;
+        this.x += Math.sin(this.wobbleAngle) * this.wobbleAmp * step;
+        this.angle += this.spin * step;
+        this.flip += this.flipSpeed * step;
       }
 
       isOffScreen() {
         // Raindrops are done when they hit the bottom of the screen
-        if (this.kind === 'raindrop') return this.y + this.length / 2 >= canvas.height;
+        if (this.kind === 'raindrop') return this.y + this.length / 2 >= viewHeight;
         // Leave room for a balloon's string hanging below it
         return this.rising
           ? this.y + this.radius * 3.5 < 0
-          : this.y - this.radius > canvas.height;
+          : this.y - this.radius > viewHeight;
       }
 
       draw() {
@@ -430,7 +439,7 @@
         ctx.translate(this.x, this.y);
         ctx.rotate(this.angle);
         ctx.shadowColor = 'rgba(255, 255, 255, 0.8)';
-        ctx.shadowBlur = 6;
+        ctx.shadowBlur = 6 * window.devicePixelRatio; // Shadows ignore the canvas scale
         ctx.strokeStyle = this.color;
         ctx.lineWidth = Math.max(1.2, r * 0.12);
         ctx.lineCap = 'round';
@@ -626,10 +635,10 @@
         this.color = color;
       }
 
-      update() {
-        this.x += this.vx;
-        this.y += this.vy;
-        this.life -= this.decay;
+      update(step = 1) {
+        this.x += this.vx * step;
+        this.y += this.vy * step;
+        this.life -= this.decay * step;
       }
 
       draw() {
@@ -653,9 +662,9 @@
         this.life = 1.0;
       }
 
-      update() {
-        this.radius += (this.maxRadius - this.radius) * 0.08;
-        this.life -= 0.03;
+      update(step = 1) {
+        this.radius += (this.maxRadius - this.radius) * (1 - Math.pow(0.92, step));
+        this.life -= 0.03 * step;
       }
 
       draw() {
@@ -674,7 +683,7 @@
 
     // Spawn Loop
     let spawnCounter = 0;
-    const spawnRate = 45; // Default frames between spawns; themes can override with spawnEvery
+    const spawnRate = 45; // Default time between spawns, in 60ths of a second; themes can override with spawnEvery
     let spawning = true;
     // Spawn-rate multipliers for the tray's Amount setting (ids must match AMOUNTS in main.js)
     const AMOUNTS = { few: 0.5, normal: 1, lots: 2 };
@@ -780,28 +789,34 @@
     }
 
     // Main Game Loop
-    function animate() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let lastFrame;
+    function animate(now) {
+      // Time since the last frame in 60ths of a second, so speed doesn't depend on the screen's
+      // refresh rate. Capped so nothing leaps after a stall or while the window was hidden.
+      const step = lastFrame === undefined ? 1 : Math.min((now - lastFrame) / (1000 / 60), 3);
+      lastFrame = now;
+      ctx.clearRect(0, 0, viewWidth, viewHeight);
 
       // Spawn Bubbles
-      if (spawning) spawnCounter++;
-      const spawnInterval = (currentTheme().spawnEvery || spawnRate) / (AMOUNTS[amount] || 1);
-      if (spawnCounter >= Math.max(1, spawnInterval)) {
+      const spawnInterval = Math.max(1, (currentTheme().spawnEvery || spawnRate) / (AMOUNTS[amount] || 1));
+      // The cap stops a burst when switching to a theme or amount that spawns more often
+      if (spawning) spawnCounter = Math.min(spawnCounter, spawnInterval) + step;
+      while (spawnCounter >= spawnInterval) {
         bubbles.push(new Bubble());
-        spawnCounter = 0;
+        spawnCounter -= spawnInterval;
       }
 
       // Update & Draw Bubbles
       for (let i = bubbles.length - 1; i >= 0; i--) {
         const b = bubbles[i];
-        b.update();
+        b.update(step);
         b.draw();
 
         // Remove off-screen bubbles
         if (b.isOffScreen()) {
           // Rain leaves a small splash where it lands
           if (b.kind === 'raindrop') {
-            particles.push(new Ripple(b.x + b.speedX, canvas.height - 4, rand(6, 12) * b.depth + 3));
+            particles.push(new Ripple(b.x + b.speedX, viewHeight - 4, rand(6, 12) * b.depth + 3));
           }
           bubbles.splice(i, 1);
         }
@@ -812,7 +827,7 @@
       // Update & Draw Particles
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.update();
+        p.update(step);
         p.draw();
 
         if (p.life <= 0) {
@@ -823,7 +838,7 @@
       requestAnimationFrame(animate);
     }
 
-    animate();
+    requestAnimationFrame(animate);
   </script>
 </body>
 </html>
